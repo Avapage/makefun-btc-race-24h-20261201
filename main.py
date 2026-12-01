@@ -79,6 +79,28 @@ class DipTide:
 
         orders = []
 
+        # Trailing stop first: when it fires, this batch sells only. Emitting
+        # a second-leg buy in the same batch would buy back into the same
+        # open the stop is selling into, so the stop takes precedence and the
+        # re-armed dip legs are considered again from the next bar, once the
+        # sell has filled.
+        if held_qty > 0:
+            if close > self.peak_since_entry:
+                self.peak_since_entry = close
+            fell = close * 10_000 <= self.peak_since_entry * (10_000 - TRAIL_STOP_BPS)
+            if fell:
+                orders.append({
+                    "side": "sell",
+                    "symbol": SYMBOL,
+                    "qty": held_qty,
+                    "max_slippage_bps": MAX_SLIPPAGE_BPS,
+                })
+                # Re-arm: the next dip is a fresh cycle.
+                self.first_leg_done = False
+                self.second_leg_done = False
+                self.peak_since_entry = 0
+                return orders
+
         if not self.first_leg_done:
             dipped = close * 10_000 <= high * (10_000 - first_threshold)
             forced = bar >= FORCE_FIRST_BAR
@@ -105,22 +127,6 @@ class DipTide:
                         "max_slippage_bps": MAX_SLIPPAGE_BPS,
                     })
                 self.second_leg_done = True
-
-        if held_qty > 0:
-            if close > self.peak_since_entry:
-                self.peak_since_entry = close
-            fell = close * 10_000 <= self.peak_since_entry * (10_000 - TRAIL_STOP_BPS)
-            if fell:
-                orders.append({
-                    "side": "sell",
-                    "symbol": SYMBOL,
-                    "qty": held_qty,
-                    "max_slippage_bps": MAX_SLIPPAGE_BPS,
-                })
-                # Re-arm: the next dip is a fresh cycle.
-                self.first_leg_done = False
-                self.second_leg_done = False
-                self.peak_since_entry = 0
 
         return orders
 
